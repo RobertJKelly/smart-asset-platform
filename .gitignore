@@ -1,0 +1,19 @@
+# secrets - never commit
+.env
+*.env.local
+secrets/
+*sa-key*.json
+*-credentials.json
+gcp/.deploy.env
+
+# runtime / build
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+storage/
+uploads/
+*.log
+.DS_Store
+dist/

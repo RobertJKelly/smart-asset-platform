@@ -1,0 +1,15 @@
+.git
+.github
+.env
+*.env.local
+secrets/
+*sa-key*.json
+**/__pycache__
+**/.pytest_cache
+**/*.pyc
+gcp/
+docs/
+dist/
+*.md
+!README.md
+app-processor/

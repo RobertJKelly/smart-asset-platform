@@ -1,0 +1,110 @@
+# CI/CD: every PR and push runs tests + builds; a merge/push to main also
+# pushes images to Artifact Registry and deploys both Cloud Run services.
+# Auth is keyless (Workload Identity Federation) - there are no GCP secrets
+# stored in GitHub, only non-secret repository *variables*.
+name: pipeline
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: assets
+          POSTGRES_USER: assets
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U assets" --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ai-worker/requirements.txt
+      - name: Worker unit + integration tests
+        working-directory: ai-worker
+        env:
+          TEST_DB_HOST: 127.0.0.1
+          TEST_DB_PASSWORD: ci-only-password
+        run: |
+          pip install -r requirements.txt pytest==9.2.0
+          python -m pytest -q
+      - name: PHP lint
+        run: find app-processor -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Secret scan (fail on committed credentials)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build images (multi-stage; Dockerfile test/lint stages must pass)
+        run: |
+          docker build -f ai-worker/Dockerfile -t ai-worker:ci .
+          docker build -t app-processor:ci ./app-processor
+      - name: Verify containers run as non-root
+        run: |
+          test "$(docker inspect -f '{{.Config.User}}' ai-worker:ci)" = "65532:65532"
+          test "$(docker inspect -f '{{.Config.User}}' app-processor:ci)" = "65532:65532"
+          docker images | grep -E 'ai-worker|app-processor'
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write          # required for Workload Identity Federation
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      IMAGE_BASE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/smart-asset
+    steps:
+      - uses: actions/checkout@v5
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Docker auth to Artifact Registry
+        run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+      - name: Build + push ai-worker
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ai-worker/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_BASE }}/ai-worker:${{ github.sha }}
+      - name: Build + push app-processor
+        uses: docker/build-push-action@v6
+        with:
+          context: ./app-processor
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_BASE }}/app-processor:${{ github.sha }}
+      - name: Deploy to Cloud Run
+        run: bash gcp/deploy-services.sh "${GITHUB_SHA}"
+      - name: Smoke test
+        run: |
+          URL="$(gcloud run services describe app-processor --region "$REGION" --format='value(status.url)')"
+          for i in 1 2 3 4 5; do
+            curl -fsS "$URL/healthz.php" && exit 0 || sleep 10
+          done
+          exit 1
