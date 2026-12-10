@@ -32,6 +32,9 @@ try {
         if ($isImageQuery) {
             Security::checkCsrf();
         }
+        if (RateLimiter::overDailyCap('search', Config::int('GLOBAL_DAILY_SEARCH_CAP', 1000))) {
+            throw new WorkerUnavailable('AI search has reached its daily limit for this public demo.');
+        }
         $wait = RateLimiter::hit('search', Config::int('RATE_LIMIT_SEARCH', 30), Config::int('RATE_LIMIT_SEARCH_WINDOW', 300));
         if ($wait > 0) {
             header('Retry-After: ' . $wait);

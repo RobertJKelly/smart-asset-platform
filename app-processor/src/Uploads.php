@@ -80,7 +80,12 @@ final class Uploads
             return self::fail(415, $service['name'] . ' only accepts ' . implode(' / ', pg_array($service['accepted_kinds'])) . " files, not $kind.");
         }
 
-        // 4) Abuse protection: per-client sliding window (shared across instances).
+        // 4) Abuse / cost protection: global daily cap first, then a per-client
+        //    sliding window (both stored in Postgres, shared across instances).
+        if (RateLimiter::overDailyCap('upload', Config::int('GLOBAL_DAILY_UPLOAD_CAP', 200))) {
+            header('Retry-After: 3600');
+            return self::fail(503, 'This public demo has reached its daily processing limit. Please try again tomorrow.');
+        }
         $wait = RateLimiter::hit('upload', Config::int('RATE_LIMIT_UPLOADS', 10), Config::int('RATE_LIMIT_UPLOADS_WINDOW', 600));
         if ($wait > 0) {
             header('Retry-After: ' . $wait);

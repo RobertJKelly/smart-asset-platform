@@ -7,6 +7,27 @@ namespace App;
 final class RateLimiter
 {
     /**
+     * Global circuit breaker for spend: caps AI-backed actions per UTC day
+     * across ALL clients, so rotating IPs cannot exhaust the Vertex AI budget.
+     * Counts this bucket's events since midnight UTC (rate_events keeps 1 day).
+     */
+    public static function overDailyCap(string $bucket, int $cap): bool
+    {
+        if ($cap <= 0) {
+            return false;
+        }
+        $n = (int)Db::one(
+            "SELECT count(*) AS n FROM rate_events WHERE bucket = ? AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",
+            [$bucket]
+        )['n'];
+        if ($n >= $cap) {
+            error_log(json_encode(['severity' => 'WARNING', 'message' => "global daily cap reached for $bucket ($n/$cap)"]));
+            return true;
+        }
+        return false;
+    }
+
+    /**
      * @return int seconds to wait (0 = allowed). Records the hit when allowed.
      */
     public static function hit(string $bucket, int $limit, int $windowSeconds): int

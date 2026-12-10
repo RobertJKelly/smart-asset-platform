@@ -21,7 +21,8 @@ final class View
             . '</head><body><header class="top"><div class="wrap">'
             . '<a class="brand" href="/"><span class="logo">◆</span> Smart Asset <em>× FitVault</em></a>'
             . "<nav>$nav</nav><span class=\"mode\">" . e($mode) . '</span></div></header>'
-            . '<main class="wrap">' . $flash . $body . '</main>'
+            . '<main class="wrap"><div class="demo-banner">Public demo. Anyone with this link can see every upload, so please do not upload personal or sensitive files.</div>'
+            . $flash . $body . '</main>'
             . '<footer class="wrap muted">CIS 3100 Final Project · Multimodal Smart Asset Management Platform</footer>'
             . '</body></html>';
     }

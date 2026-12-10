@@ -42,7 +42,7 @@ gcloud run deploy "$APP_SERVICE" \
   --service-account="$APP_SA" \
   --allow-unauthenticated \
   --add-cloudsql-instances="$CONN" \
-  --set-env-vars="ENV_MODE=gcp,GCP_PROJECT=${PROJECT_ID},GCS_BUCKET=${BUCKET},PUBSUB_TOPIC=${TOPIC},WORKER_URL=${WORKER_URL},DB_HOST=/cloudsql/${CONN},DB_NAME=${DB_NAME},DB_USER=${DB_USER},TRUSTED_PROXY_HOPS=1,RATE_LIMIT_UPLOADS=10,RATE_LIMIT_SEARCH=30" \
+  --set-env-vars="ENV_MODE=gcp,GCP_PROJECT=${PROJECT_ID},GCS_BUCKET=${BUCKET},PUBSUB_TOPIC=${TOPIC},WORKER_URL=${WORKER_URL},DB_HOST=/cloudsql/${CONN},DB_NAME=${DB_NAME},DB_USER=${DB_USER},TRUSTED_PROXY_HOPS=1,RATE_LIMIT_UPLOADS=10,RATE_LIMIT_SEARCH=30,GLOBAL_DAILY_UPLOAD_CAP=200,GLOBAL_DAILY_SEARCH_CAP=1000" \
   --set-secrets="DB_PASSWORD=db-password:latest,APP_SECRET=app-secret:latest" \
   --cpu=1 --memory=512Mi --concurrency=40 --timeout=120 \
   --min-instances=0 --max-instances=5 \
