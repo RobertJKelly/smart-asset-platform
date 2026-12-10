@@ -26,8 +26,35 @@ final class Db
                 PDO::ATTR_EMULATE_PREPARES => false,
                 PDO::ATTR_TIMEOUT => 10,
             ]);
+            self::ensureSchema(self::$pdo);
         }
         return self::$pdo;
+    }
+
+    /**
+     * The ai-worker owns migrations (it applies db/init.sql on boot). On Cloud
+     * Run it scales to zero, so on a fresh deploy the tables may not exist
+     * yet: wake the worker and wait briefly instead of failing the request.
+     */
+    private static function ensureSchema(PDO $pdo): void
+    {
+        $ready = static fn(): bool => (bool)$pdo->query("SELECT to_regclass('public.assets') IS NOT NULL")->fetchColumn();
+        if ($ready()) {
+            return;
+        }
+        error_log(json_encode(['severity' => 'WARNING', 'message' => 'schema missing; waking ai-worker to run migrations']));
+        for ($i = 0; $i < 4; $i++) {
+            try {
+                WorkerClient::wake();
+            } catch (\Throwable $e) {
+                error_log(json_encode(['severity' => 'WARNING', 'message' => 'wake failed: ' . $e->getMessage()]));
+            }
+            if ($ready()) {
+                return;
+            }
+            sleep(3);
+        }
+        throw new \RuntimeException('Database schema is not initialized yet (ai-worker has not migrated).');
     }
 
     public static function one(string $sql, array $params = []): ?array

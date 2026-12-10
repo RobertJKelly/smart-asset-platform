@@ -6,7 +6,8 @@ POST /pubsub/push       Pub/Sub push endpoint (Cloud Run). Authenticated by
                         --no-allow-unauthenticated.
 POST /v1/embed-query    Turns a search query (text or image) into vectors for
                         the app-processor. Same IAM protection in the cloud.
-GET  /healthz           Liveness / readiness.
+GET  /health            Liveness / readiness. (Not /healthz: Cloud Run's front end
+                        reserves paths ending in "z" and answers them with its own 404.)
 """
 from __future__ import annotations
 
@@ -57,10 +58,13 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024  # query images / push envelopes
 
 
-@app.get("/healthz")
+@app.get("/health")
+@app.get("/healthz")  # local/compose only; unreachable on Cloud Run
 def healthz():
     with pool.connection() as conn:
-        conn.execute("SELECT 1")
+        missing = conn.execute("SELECT to_regclass('public.assets') IS NULL AS m").fetchone()["m"]
+    if missing:  # e.g. fresh database: (re)apply the idempotent schema
+        migrate(pool, os.environ.get("SCHEMA_PATH", "/app/db/init.sql"))
     return jsonify(ok=True, env_mode=settings.env_mode, ai_provider=settings.ai_provider)
 
 

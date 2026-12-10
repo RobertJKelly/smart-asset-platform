@@ -11,6 +11,14 @@ namespace App;
  */
 final class WorkerClient
 {
+    /** Start the worker (cold start runs DB migrations). */
+    public static function wake(): void
+    {
+        $base = rtrim(Config::get('WORKER_URL', 'http://ai-worker:8080'), '/');
+        $headers = Config::isGcp() ? ['Authorization: Bearer ' . GoogleAuth::idToken($base)] : [];
+        Http::get($base . '/health', $headers, 60);
+    }
+
     /** @return array{text_embedding: ?array, mm_embedding: ?array} */
     public static function embedQuery(array $payload): array
     {

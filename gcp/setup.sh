@@ -61,13 +61,15 @@ gcloud pubsub topics describe "$DLQ_TOPIC" >/dev/null 2>&1 || gcloud pubsub topi
 gcloud pubsub subscriptions describe "${DLQ_TOPIC}-sub" >/dev/null 2>&1 ||
   gcloud pubsub subscriptions create "${DLQ_TOPIC}-sub" --topic="$DLQ_TOPIC" --message-retention-duration=7d
 
+# The Cloud Storage service agent is created lazily. `notifications create`
+# provisions it and grants it pubsub.publisher on the topic, so create the
+# notification FIRST, then confirm the binding (retrying while IAM propagates).
 GCS_AGENT="$(gcloud storage service-agent --project="$PROJECT_ID")"
-# (notifications create grants the GCS agent pubsub.publisher itself)
-
-if ! gcloud storage buckets notifications list "gs://$BUCKET" --format='value(topic)' 2>/dev/null | grep -q "$TOPIC"; then
-  gcloud storage buckets notifications create "gs://$BUCKET" --topic="$TOPIC" \
+if ! gcloud storage buckets notifications list "gs://$BUCKET" --format=json 2>/dev/null | grep -q "topics/$TOPIC"; then
+  retry gcloud storage buckets notifications create "gs://$BUCKET" --topic="$TOPIC" \
     --event-types=OBJECT_FINALIZE --object-prefix=uploads/ --payload-format=json
 fi
+# (notifications create grants the GCS agent pubsub.publisher itself)
 
 # -----------------------------------------------------------------------------
 log "Cloud SQL for PostgreSQL 16 (smallest shared-core tier - delete after grading!)"
