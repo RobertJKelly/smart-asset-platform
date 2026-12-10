@@ -157,7 +157,7 @@ def test_rate_limit_retries_then_fails(stack):
     aid = _insert(pool, str(f), "ratelimit.png", "image/png", "image")
     assert proc.process(aid).status == "retry"
     assert _row(pool, aid)["status"] == "retrying"
-    assert proc.process(aid, honor_schedule=True).status == "skipped"   # backoff not elapsed
+    assert proc.process(aid, honor_schedule=True).status == "retry"     # backoff not elapsed: don't ack
     assert proc.process(aid).status == "failed"                          # attempt 2 == MAX_ATTEMPTS
     assert "gave up" in _row(pool, aid)["error_message"]
 
@@ -173,3 +173,21 @@ def test_path_traversal_blocked(stack):
     s, pool, proc, d = stack
     aid = _insert(pool, __file__, "x.png", "image/png", "image")
     assert proc.process(aid).status == "failed"
+
+
+@needs_db
+def test_concurrent_duplicate_is_not_acked(stack):
+    """A duplicate arriving mid-processing must ask Pub/Sub to retry, not ack,
+    so a crash of the first worker can't strand the asset in 'processing'."""
+    s, pool, proc, d = stack
+    f = d / "dup.png"
+    f.write_bytes(PNG)
+    aid = _insert(pool, str(f), "dup.png", "image/png", "image")
+    with pool.connection() as conn:
+        conn.execute("UPDATE assets SET status='processing' WHERE id=%s", (aid,))
+    assert proc.process(aid).status == "retry"
+    with pool.connection() as conn:   # simulate the first worker dying 11 minutes ago
+        conn.execute("ALTER TABLE assets DISABLE TRIGGER assets_touch_trg")
+        conn.execute("UPDATE assets SET updated_at = now() - interval '11 minutes' WHERE id=%s", (aid,))
+        conn.execute("ALTER TABLE assets ENABLE TRIGGER assets_touch_trg")
+    assert proc.process(aid).status == "completed"   # stale row reclaimed by redelivery

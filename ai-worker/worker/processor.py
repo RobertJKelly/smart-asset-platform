@@ -72,6 +72,11 @@ class Processor:
             if status in (None, "uploading"):
                 # The upload's DB row isn't committed yet (or the GCS event beat it).
                 return Outcome(NOT_READY, f"asset {asset_id} not ready (status={status})")
+            if status in ("processing", "queued", "retrying"):
+                # Another delivery owns it right now, or its backoff hasn't elapsed.
+                # Do NOT ack: if that worker crashes, only a later redelivery can
+                # reclaim the stale row. Acking here would strand it in 'processing'.
+                return Outcome(RETRY, f"asset {asset_id} is {status}; try again later")
             return Outcome(SKIPPED, f"asset {asset_id} already {status}")
 
         log.info("processing asset=%s kind=%s service=%s attempt=%d",
