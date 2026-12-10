@@ -9,7 +9,7 @@ Upload an image, PDF or audio file and it gets processed asynchronously. Gemini 
 | | |
 |---|---|
 | **Live instance (GCP)** | https://app-processor-529607110454.us-central1.run.app |
-| **AI chat log** | `<paste your un-edited chat log link here>` |
+| **AI chat log** | [(https://claude.ai/share/70ab8c72-077c-4796-8d95-1fcb7182fb18) |
 
 ---
 
