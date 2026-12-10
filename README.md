@@ -192,6 +192,8 @@ I reviewed the app for abuse and privacy risks before submitting it. The app has
 
 **Builds depend on tags that can move.** The Dockerfiles use base image tags such as `php:8.3-fpm-alpine`, and the workflow uses GitHub Actions by version tag. Somebody with control of an upstream project can repoint a tag, which happened to Trivy in March 2026. The pipeline scans every image with Trivy and blocks fixable critical vulnerabilities, and it runs the scanner without a third party action or access to the Docker socket. A production pipeline would pin every image by digest and every action by commit SHA.
 
+**The vulnerability scan cannot see everything.** On Dec 10 the scan found no high or critical vulnerabilities in either image. The distroless worker came back clean across its Debian layer and all of its Python packages. The app image result is weaker than it looks. Trivy warned that it has no end of life data for Alpine 3.25 yet, so its advisory coverage for that release may be thin. Trivy also checked only the 44 Alpine packages. The official PHP image compiles PHP from source, so the scan never checked the PHP runtime itself. Every push rebuilds the image on the newest PHP 8.3 patch release, which is how PHP security fixes arrive. A stronger setup would add a second scanner and track the PHP version explicitly.
+
 **What a production version needs.**
 1. User accounts with server side sessions, plus an `owner_id` column on every asset.
 2. An ownership check in every query, so listing, search, preview and reprocessing only return the caller's own assets.
