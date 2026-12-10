@@ -38,4 +38,16 @@ project_number() { gcloud projects describe "$PROJECT_ID" --format='value(projec
 run_url() { echo "https://${1}-$(project_number).${REGION}.run.app"; }
 sql_conn() { echo "${PROJECT_ID}:${REGION}:${SQL_INSTANCE}"; }
 
+# Google service agents (GCS, Pub/Sub) are created lazily and can take a
+# minute or two to propagate; retry IAM bindings that reference them.
+retry() {
+  local n
+  for n in 1 2 3 4 5 6 7 8; do
+    "$@" >/dev/null 2>&1 && return 0
+    echo "  service agent not ready yet, retrying in 15s ($n/8)..."
+    sleep 15
+  done
+  "$@"   # final attempt shows the real error
+}
+
 log() { printf '\n\033[1;33m==> %s\033[0m\n' "$*"; }

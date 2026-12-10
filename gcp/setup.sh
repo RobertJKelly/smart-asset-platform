@@ -62,8 +62,7 @@ gcloud pubsub subscriptions describe "${DLQ_TOPIC}-sub" >/dev/null 2>&1 ||
   gcloud pubsub subscriptions create "${DLQ_TOPIC}-sub" --topic="$DLQ_TOPIC" --message-retention-duration=7d
 
 GCS_AGENT="$(gcloud storage service-agent --project="$PROJECT_ID")"
-gcloud pubsub topics add-iam-policy-binding "$TOPIC" \
-  --member="serviceAccount:${GCS_AGENT}" --role=roles/pubsub.publisher >/dev/null
+# (notifications create grants the GCS agent pubsub.publisher itself)
 
 if ! gcloud storage buckets notifications list "gs://$BUCKET" --format='value(topic)' 2>/dev/null | grep -q "$TOPIC"; then
   gcloud storage buckets notifications create "gs://$BUCKET" --topic="$TOPIC" \
@@ -124,10 +123,10 @@ gcloud pubsub topics add-iam-policy-binding "$TOPIC" --member="serviceAccount:$A
 
 # Pub/Sub service agent: mint OIDC tokens as the push SA; run the dead-letter flow.
 PUBSUB_AGENT="service-${PROJECT_NUMBER}@gcp-sa-pubsub.iam.gserviceaccount.com"
-gcloud iam service-accounts add-iam-policy-binding "$PUSH_SA" \
-  --member="serviceAccount:${PUBSUB_AGENT}" --role=roles/iam.serviceAccountTokenCreator >/dev/null
-gcloud pubsub topics add-iam-policy-binding "$DLQ_TOPIC" \
-  --member="serviceAccount:${PUBSUB_AGENT}" --role=roles/pubsub.publisher >/dev/null
+retry gcloud iam service-accounts add-iam-policy-binding "$PUSH_SA" \
+  --member="serviceAccount:${PUBSUB_AGENT}" --role=roles/iam.serviceAccountTokenCreator
+retry gcloud pubsub topics add-iam-policy-binding "$DLQ_TOPIC" \
+  --member="serviceAccount:${PUBSUB_AGENT}" --role=roles/pubsub.publisher
 
 # Deployer (GitHub Actions): push images, deploy services, act as the runtime SAs.
 proj_bind "$DEPLOY_SA" roles/run.admin
@@ -151,8 +150,8 @@ if ! gcloud pubsub subscriptions describe "$PUSH_SUB" >/dev/null 2>&1; then
     --min-retry-delay=10s --max-retry-delay=600s \
     --dead-letter-topic="$DLQ_TOPIC" --max-delivery-attempts=10
 fi
-gcloud pubsub subscriptions add-iam-policy-binding "$PUSH_SUB" \
-  --member="serviceAccount:${PUBSUB_AGENT}" --role=roles/pubsub.subscriber >/dev/null
+retry gcloud pubsub subscriptions add-iam-policy-binding "$PUSH_SUB" \
+  --member="serviceAccount:${PUBSUB_AGENT}" --role=roles/pubsub.subscriber
 
 # -----------------------------------------------------------------------------
 if [[ -n "$GITHUB_REPO" ]]; then
