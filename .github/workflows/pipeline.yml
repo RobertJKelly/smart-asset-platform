@@ -55,6 +55,25 @@ jobs:
         run: |
           docker build -f ai-worker/Dockerfile -t ai-worker:ci .
           docker build -t app-processor:ci ./app-processor
+      # Trivy was hit by a supply-chain attack in March 2026 (CVE-2026-33634:
+      # hijacked trivy-action tags + malicious images). So: no third-party action,
+      # the scanner image is pinned (replace with @sha256 digest, see README),
+      # images are passed as read-only tarballs (no Docker socket), and this job
+      # holds no cloud credentials.
+      - name: Vulnerability scan (Trivy) - report HIGH, block on fixable CRITICAL
+        env:
+          TRIVY_IMAGE: aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          TRIVY_EXIT_CODE: ${{ vars.TRIVY_EXIT_CODE || '1' }}
+        run: |
+          mkdir -p scan && docker save ai-worker:ci -o scan/ai-worker.tar && docker save app-processor:ci -o scan/app-processor.tar
+          for img in ai-worker app-processor; do
+            echo "::group::Trivy report: $img (HIGH, CRITICAL)"
+            docker run --rm -v "$PWD/scan:/scan:ro" -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
+              image --input "/scan/$img.tar" --scanners vuln --severity HIGH,CRITICAL --no-progress --exit-code 0
+            echo "::endgroup::"
+            docker run --rm -v "$PWD/scan:/scan:ro" -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
+              image --input "/scan/$img.tar" --scanners vuln --severity CRITICAL --ignore-unfixed --no-progress --quiet --exit-code "$TRIVY_EXIT_CODE"
+          done
       - name: Verify containers run as non-root
         run: |
           test "$(docker inspect -f '{{.Config.User}}' ai-worker:ci)" = "65532:65532"
